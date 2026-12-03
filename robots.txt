@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://manuals.iproledge.com/sitemap.xml
