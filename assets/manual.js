@@ -422,14 +422,14 @@
   });
 
   // hub: progress on each manual card
-  document.querySelectorAll('.card[data-act]').forEach(function (c) {
+  document.querySelectorAll('.card[data-act],.pp-act[data-act]').forEach(function (c) {
     S.acts = S.acts || {};
     var hd = c.querySelector('h2');
     if (!S.acts[c.dataset.act] && hd) { S.acts[c.dataset.act] = { name: hd.textContent.replace(/^(Indian |The )/, '').replace(/, \d{4}$/, '').replace('Limited Liability Partnership', 'LLP'), total: +c.dataset.total, url: '/' + c.getAttribute('href') }; save(); }
     var done = (S.read[c.dataset.act] || []).length, tot = +c.dataset.total;
     if (!done || !tot) return;
     var p = h('span', 'card-prog', '<span class="cp-track"><i style="width:' + Math.round(done / tot * 100) + '%"></i></span><em>' + done + '/' + tot + ' read</em>');
-    c.insertBefore(p, c.querySelector('.card-go'));
+    c.insertBefore(p, c.querySelector('.card-go,.pp-who'));
   });
 
   drawHud(false);
