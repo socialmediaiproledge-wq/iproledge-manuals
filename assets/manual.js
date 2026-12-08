@@ -75,6 +75,8 @@
     var t = day(Date.now());
     if (S.last === t) return;
     S.streak = S.last === day(Date.now() - 864e5) ? S.streak + 1 : 1;
+    S.best = Math.max(S.best || 0, S.streak);
+    S.days = (S.days || []).concat(t).slice(-30);
     S.last = t; save(); drawHud(true);
     if (S.streak >= 2) toast('🔥', S.streak + '-day streak!', 'Come back tomorrow to keep it alive.');
   }
@@ -94,18 +96,84 @@
 
   // ---- progress panel ---------------------------------------------------
   function openProgress() {
-    var L = level(S.xp), u = user();
+    var L = level(S.xp), u = user(), reads = readCount();
     var pct = L.to ? Math.round((S.xp - L.from) / (L.to - L.from) * 100) : 100;
-    var badges = S.badges.length ? S.badges.map(function (b) { return '<li>🏅 ' + esc(b) + '</li>'; }).join('') : '<li class="muted">Finish every section of a chapter to earn your first badge.</li>';
-    var body = '<p class="m-kick">My progress</p><h2>Level ' + L.n + ' · ' + esc(L.name) + '</h2>' +
-      '<div class="lv"><i style="width:' + pct + '%"></i></div><p class="muted small">' + (L.to ? (L.to - S.xp) + ' XP to the next level' : 'Top level reached!') + '</p>' +
-      '<div class="m-stats"><div><b>' + S.xp + '</b><span>XP</span></div><div><b>' + S.streak + '</b><span>day streak</span></div><div><b>' + readCount() + '</b><span>sections read</span></div></div>' +
-      '<h3>Badges</h3><ul class="m-badges">' + badges + '</ul>' +
-      '<p class="muted small">How to earn: +5 XP for each section you read, +10 for each quiz answer you get right, +25 for a chapter badge.</p>' +
-      (u ? '<p class="muted small">Signed in as ' + esc(u.name || u.phone) + '. Progress is saved on this device.</p>'
-         : '<button type="button" class="btn m-save">Save my progress - free</button>');
-    var m = modal(body);
-    var b = m.querySelector('.m-save'); if (b) b.addEventListener('click', function () { close(m); setTimeout(function () { openGate('save'); }, 220); });
+    var right = 0, tried = 0;
+    for (var k in S.q) { tried++; if (S.q[k] === 1) right++; }
+    var acc = tried ? Math.round(right / tried * 100) : 0;
+    var nm = u && u.name ? u.name : 'Guest student';
+    var ini = nm.split(' ').map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase();
+    var R = 52, C = 2 * Math.PI * R;
+    // level ring
+    var ring = '<svg class="pf-ring" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="' + R + '" class="r-bg"/>' +
+      '<circle cx="60" cy="60" r="' + R + '" class="r-fg" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + C.toFixed(1) + '" data-off="' + (C * (1 - pct / 100)).toFixed(1) + '"/></svg>' +
+      '<div class="pf-av">' + (u && u.name ? esc(ini) : '🎓') + '</div><span class="pf-lvl">LV ' + L.n + '</span>';
+    // last 7 days
+    var days = S.days || [], wk = '';
+    for (var i = 6; i >= 0; i--) {
+      var d = new Date(Date.now() - i * 864e5), on = days.indexOf(day(d.getTime())) !== -1;
+      wk += '<span class="wk' + (on ? ' on' : '') + (i === 0 ? ' today' : '') + '"><i>' + (on ? '🔥' : '') + '</i>' + 'SMTWTFS'.charAt(d.getDay()) + '</span>';
+    }
+    // manuals
+    var acts = S.acts || {}, actHtml = '';
+    Object.keys(acts).forEach(function (a) {
+      var done = (S.read[a] || []).length, tot = acts[a].total || 1, p = Math.round(done / tot * 100);
+      actHtml += '<a class="pf-act" href="' + esc(acts[a].url) + '"><span class="pa-n">' + esc(acts[a].name) + '</span><span class="pa-p">' + done + '/' + tot + '</span>' +
+        '<span class="pa-track"><i data-w="' + p + '%"></i></span></a>';
+    });
+    // achievements
+    var best = Math.max(S.best || 0, S.streak);
+    var ach = [
+      ['📖', 'First step', 'Read 1 section', reads >= 1],
+      ['🎯', 'Sharpshooter', 'Get 10 quiz answers right', right >= 10],
+      ['🔥', 'On fire', 'Keep a 3-day streak', best >= 3],
+      ['📚', 'Bookworm', 'Read 25 sections', reads >= 25],
+      ['💯', 'Perfectionist', '25 right answers', right >= 25],
+      ['⚡', 'Power reader', 'Reach 500 XP', S.xp >= 500],
+      ['🗓️', 'Unstoppable', 'Keep a 7-day streak', best >= 7],
+      ['👑', 'Act finisher', 'Finish a whole Act', Object.keys(S.read).some(function (a) { return acts[a] && S.read[a].length >= acts[a].total; })]
+    ];
+    var got = 0, achHtml = ach.map(function (x) {
+      if (x[3]) got++;
+      return '<div class="ach' + (x[3] ? ' got' : '') + '" title="' + esc(x[2]) + '"><span class="ach-i">' + (x[3] ? x[0] : '🔒') + '</span><b>' + esc(x[1]) + '</b><em>' + esc(x[2]) + '</em></div>';
+    }).join('');
+    var chap = S.badges.map(function (b) { return '<div class="ach got ch"><span class="ach-i">🏅</span><b>' + esc(b.split(' · ')[1] || b) + '</b><em>' + esc(b.split(' · ')[0]) + '</em></div>'; }).join('');
+    // next goal
+    var goal = L.to ? 'Earn <b>' + (L.to - S.xp) + ' XP</b> to become a <b>' + esc(LEVELS[L.n][1]) + '</b>' : 'You reached the top level. Legend!';
+    var cont = S.lastSec ? '<a class="btn pf-go" href="' + esc(S.lastSec.url) + '">Continue from Section ' + esc(S.lastSec.sec) + ' →</a>' : '';
+
+    var body =
+      '<div class="pf-head"><div class="pf-ringbox">' + ring + '</div>' +
+      '<div class="pf-who"><p class="pf-name">' + esc(nm) + '</p><p class="pf-title">' + esc(L.name) + '</p>' +
+      '<div class="pf-bar"><i data-w="' + pct + '%"></i></div><p class="pf-next">' + (L.to ? S.xp + ' / ' + L.to + ' XP' : S.xp + ' XP') + '</p></div></div>' +
+      '<div class="pf-body">' +
+      '<div class="pf-stats">' +
+        '<div class="ps ps-xp"><span>⚡</span><b data-n="' + S.xp + '">0</b><em>Total XP</em></div>' +
+        '<div class="ps ps-st"><span>🔥</span><b data-n="' + S.streak + '">0</b><em>Day streak</em></div>' +
+        '<div class="ps ps-rd"><span>📖</span><b data-n="' + reads + '">0</b><em>Sections read</em></div>' +
+        '<div class="ps ps-ac"><span>🎯</span><b data-n="' + acc + '" data-s="%">0</b><em>Quiz accuracy</em></div>' +
+      '</div>' +
+      '<div class="pf-goal">🎯 ' + goal + '</div>' +
+      '<h3>This week</h3><div class="pf-week">' + wk + '</div>' +
+      (actHtml ? '<h3>My manuals</h3><div class="pf-acts">' + actHtml + '</div>' : '') +
+      '<h3>Achievements <span class="pf-cnt">' + (got + S.badges.length) + ' unlocked</span></h3><div class="pf-ach">' + chap + achHtml + '</div>' +
+      cont +
+      (u ? '<p class="pf-foot">Signed in as ' + esc(u.name || u.phone) + ' · saved on this device</p>'
+         : '<button type="button" class="btn pf-save">💾 Save my progress - free</button>') +
+      '<p class="pf-how">+5 XP per section · +10 per right answer · +25 per chapter badge · +100 per Act</p>' +
+      '</div>';
+    var m = modal(body, 'pf');
+    // animate: ring, bars, count-up
+    setTimeout(function () {
+      var fg = m.querySelector('.r-fg'); if (fg) fg.style.strokeDashoffset = fg.dataset.off;
+      m.querySelectorAll('[data-w]').forEach(function (e) { e.style.width = e.dataset.w; });
+      m.querySelectorAll('[data-n]').forEach(function (e) {
+        var to = +e.dataset.n, suf = e.dataset.s || '', t0 = null;
+        if (calm || !to) { e.textContent = to + suf; return; }
+        requestAnimationFrame(function step(t) { if (!t0) t0 = t; var p = Math.min(1, (t - t0) / 900); e.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))) + suf; if (p < 1) requestAnimationFrame(step); });
+      });
+    }, 120);
+    var b = m.querySelector('.pf-save'); if (b) b.addEventListener('click', function () { close(m); setTimeout(function () { openGate('save'); }, 220); });
   }
 
   // ---- sign-up gate -----------------------------------------------------
@@ -207,6 +275,8 @@
   if (ART) {
     var A = ART.dataset.act, N = ART.dataset.sec;
     S.read[A] = S.read[A] || [];
+    S.acts = S.acts || {};
+    S.acts[A] = { name: ART.dataset.actName, total: +ART.dataset.total, url: location.pathname.replace(/section-[^/]+\/?$/, '') };
     var credited = S.read[A].indexOf(N) !== -1;
     S.lastSec = { act: A, sec: N, url: location.pathname }; save();
 
@@ -260,6 +330,9 @@
   }
   // hub: progress on each manual card
   document.querySelectorAll('.card[data-act]').forEach(function (c) {
+    S.acts = S.acts || {};
+    var hd = c.querySelector('h2');
+    if (!S.acts[c.dataset.act] && hd) { S.acts[c.dataset.act] = { name: hd.textContent.replace(/^(Indian |The )/, '').replace(/, \d{4}$/, '').replace('Limited Liability Partnership', 'LLP'), total: +c.dataset.total, url: '/' + c.getAttribute('href') }; save(); }
     var done = (S.read[c.dataset.act] || []).length, tot = +c.dataset.total;
     if (!done || !tot) return;
     var p = h('span', 'card-prog', '<span class="cp-track"><i style="width:' + Math.round(done / tot * 100) + '%"></i></span><em>' + done + '/' + tot + ' read</em>');
