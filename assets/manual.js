@@ -1,14 +1,15 @@
 // iProledge Manuals - quiz, copy button, section search, and the study game:
-// XP, levels, streaks, chapter badges, progress, bottom bar and a free sign-up after 3 sections.
+// XP, levels, streaks, chapter badges, progress, bottom bar, the chapter card reader
+// and a free sign-up after 3 minutes of reading.
 // No dependencies. Everything is saved in this browser only (localStorage).
 (function () {
-  var KEY = 'ipl_m', USER = 'ipl_user', FREE = 3, SNOOZE = 3;
+  var KEY = 'ipl_m', USER = 'ipl_user', FREE_SECS = 180, SNOOZE_SECS = 120;
   var store = {
     get: function (k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
     set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
   var S = store.get(KEY) || {};
-  S.xp = S.xp || 0; S.read = S.read || {}; S.q = S.q || {}; S.badges = S.badges || []; S.streak = S.streak || 0;
+  S.xp = S.xp || 0; S.read = S.read || {}; S.q = S.q || {}; S.badges = S.badges || []; S.streak = S.streak || 0; S.t = S.t || 0;
   function save() { store.set(KEY, S); }
   function user() { var u = store.get(USER); return u && u.phone ? u : null; }
   function readCount() { var n = 0; for (var a in S.read) n += S.read[a].length; return n; }
@@ -50,7 +51,7 @@
   }
 
   // ---- XP + HUD ---------------------------------------------------------
-  var hud, bar, ART = document.querySelector('article.content[data-act]');
+  var hud, bar, ART = document.querySelector('article.content[data-act]'), RD = document.querySelector('.rd[data-act]');
   function drawHud(bump) {
     if (!hud) {
       var nav = document.querySelector('.nav'); if (!nav) return;
@@ -180,15 +181,16 @@
   function send(kind, u) {
     var ep = document.body.dataset.lead; if (!ep) return;
     var body = new URLSearchParams({ kind: kind, name: u.name || '', phone: u.phone, email: '', city: u.city || '', stage: u.stage || '',
-      course: ART ? ART.dataset.actName : 'Manuals', score: S.xp + ' XP', seconds: readCount() + ' read', page: location.href, at: new Date().toISOString() });
+      course: (ART || RD) ? (ART || RD).dataset.actName : 'Manuals', score: S.xp + ' XP', seconds: Math.round(S.t / 60) + 'm ' + readCount() + 'r', page: location.href, at: new Date().toISOString() });
     try { fetch(ep, { method: 'POST', mode: 'no-cors', body: body }); } catch (e) {}
   }
   function openGate(why) {
     if (user() || document.querySelector('.mm')) return;
     var n = readCount();
-    var head = why === 'quiz' ? 'Unlock the answer 🔓' : why === 'save' ? 'Save your progress 🎉' : 'You are on a roll! 🎉';
+    var mins = Math.max(1, Math.round(S.t / 60));
+    var head = why === 'quiz' ? 'Unlock the answer 🔓' : why === 'save' ? 'Save your progress 🎉' : mins + ' minutes of focus! 🎉';
     var html = '<p class="m-kick">Free · takes 10 seconds</p><h2>' + head + '</h2>' +
-      '<p class="g-line">You have earned <b>' + S.xp + ' XP</b> and read <b>' + n + ' section' + (n === 1 ? '' : 's') + '</b>. Sign up free to keep it.</p>' +
+      '<p class="g-line">You have studied <b>' + mins + ' min</b>, earned <b>' + S.xp + ' XP</b> and read <b>' + n + ' section' + (n === 1 ? '' : 's') + '</b>. Sign up free to keep it and keep reading.</p>' +
       '<ul class="g-perks"><li>✅ Save your XP, level and 🔥 streak</li><li>✅ See the answer and reason for every quiz</li><li>✅ Earn chapter badges</li></ul>' +
       '<div class="g-tabs" role="tablist"><button type="button" class="on" data-t="up">Sign up</button><button type="button" data-t="in">I already signed up</button></div>' +
       '<form class="g-form" data-t="up" novalidate>' +
@@ -208,7 +210,7 @@
         m.querySelectorAll('.g-form').forEach(function (f) { f.hidden = f.dataset.t !== b.dataset.t; });
       });
     });
-    m.querySelector('.g-later').addEventListener('click', function () { S.snooze = readCount() + SNOOZE; save(); close(m); });
+    m.querySelector('.g-later').addEventListener('click', function () { S.gateAt = S.t + SNOOZE_SECS; save(); close(m); });
     m.querySelectorAll('.g-form').forEach(function (f) {
       f.addEventListener('submit', function (e) {
         e.preventDefault();
@@ -227,14 +229,23 @@
       });
     });
   }
-  function gateDue() { return !user() && readCount() >= FREE && readCount() >= (S.snooze || 0); }
-  function locked() { return !user() && readCount() >= FREE; }
+  function gateDue() { return !user() && S.t >= Math.max(FREE_SECS, S.gateAt || 0) && !document.querySelector('.mm'); }
+  function locked() { return !user() && S.t >= FREE_SECS; }
+  // active reading time: counts only while the tab is visible and the reader did something in the last minute
+  var lastAct = Date.now();
+  ['scroll', 'click', 'touchstart', 'keydown', 'mousemove'].forEach(function (ev) { addEventListener(ev, function () { lastAct = Date.now(); }, { passive: true }); });
+  setInterval(function () {
+    if (document.hidden || Date.now() - lastAct > 60000) return;
+    S.t += 5; save();
+    if (gateDue()) openGate('time');
+  }, 5000);
   function unlockAll() { document.querySelectorAll('.why-lock').forEach(function (b) { var w = b.nextElementSibling; b.remove(); if (w) w.hidden = false; }); }
 
   // ---- quiz -------------------------------------------------------------
   var combo = 0;
-  document.querySelectorAll('.q').forEach(function (q, qi) {
-    var key = ART ? ART.dataset.act + '/' + ART.dataset.sec + '/' + qi : null;
+  document.querySelectorAll('.q').forEach(function (q) {
+    var host = q.closest('[data-sec]'), actEl = ART || RD;
+    var key = host && actEl ? actEl.dataset.act + '/' + host.dataset.sec + '/' + Array.prototype.indexOf.call(host.querySelectorAll('.q'), q) : null;
     q.querySelectorAll('.opt').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var ok = btn.dataset.ok === '1';
@@ -266,6 +277,23 @@
 
   // ---- section page: read credit, chapter badge, bottom bar -------------
   function actRead(a) { return (S.read[a] || []).length; }
+  // credit one section as read; C carries the act / chapter data attributes
+  function creditSec(C, N) {
+    var A = C.dataset.act; S.read[A] = S.read[A] || [];
+    if (S.read[A].indexOf(N) !== -1) return false;
+    S.read[A].push(N); save();
+    streakTick();
+    addXP(5, 'section read', innerWidth / 2, innerHeight - 110);
+    var secs = (C.dataset.chSecs || '').split(',');
+    var all = secs.every(function (s) { return S.read[A].indexOf(s) !== -1; });
+    var badge = C.dataset.actName + ' · ' + C.dataset.ch;
+    if (all && secs.length > 1 && S.badges.indexOf(badge) === -1) {
+      S.badges.push(badge); save();
+      setTimeout(function () { confetti(120); toast('🏅', C.dataset.ch + ' complete!', C.dataset.chTitle + ' · +25 XP bonus'); addXP(25, 'chapter badge'); }, 900);
+    }
+    if (actRead(A) === +C.dataset.total) setTimeout(function () { confetti(160); toast('👑', 'You finished the whole ' + C.dataset.actName + '!', '+100 XP'); addXP(100, 'Act complete'); }, 1800);
+    return true;
+  }
   function drawBar() {
     if (!bar || !ART) return;
     var done = actRead(ART.dataset.act), tot = +ART.dataset.total || 1;
@@ -289,18 +317,7 @@
     var wasRead = credited;
     function credit() {
       if (credited) return; credited = true;
-      S.read[A].push(N); save();
-      streakTick();
-      addXP(5, 'section read', innerWidth / 2, innerHeight - 110);
-      var secs = (ART.dataset.chSecs || '').split(',');
-      var all = secs.every(function (s) { return S.read[A].indexOf(s) !== -1; });
-      var badge = ART.dataset.actName + ' · ' + ART.dataset.ch;
-      if (all && secs.length > 1 && S.badges.indexOf(badge) === -1) {
-        S.badges.push(badge); save();
-        setTimeout(function () { confetti(120); toast('🏅', ART.dataset.ch + ' complete!', ART.dataset.chTitle + ' · +25 XP bonus'); addXP(25, 'chapter badge'); }, 900);
-      }
-      if (actRead(A) === +ART.dataset.total) setTimeout(function () { confetti(160); toast('👑', 'You finished the whole ' + ART.dataset.actName + '!', '+100 XP'); addXP(100, 'Act complete'); }, 1800);
-      if (gateDue()) setTimeout(function () { openGate('roll'); }, 2500);
+      creditSec(ART, N);
     }
     // credit after 15 seconds on the page, or soon after scrolling past the bare text
     setTimeout(credit, 15000);
@@ -311,7 +328,67 @@
       });
       io.observe(end);
     }
-    if (wasRead && gateDue()) setTimeout(function () { openGate('roll'); }, 6000);
+  }
+
+  // ---- chapter reader: one section card at a time --------------------------
+  if (RD) {
+    var RA = RD.dataset.act;
+    S.read[RA] = S.read[RA] || []; S.acts = S.acts || {};
+    S.acts[RA] = { name: RD.dataset.actName, total: +RD.dataset.total, url: location.pathname.replace(/chapter-[^/]+\/?$/, '') }; save();
+    var cards = Array.prototype.slice.call(RD.querySelectorAll('.sc')), endc = RD.querySelector('.rd-end');
+    var deck = RD.querySelector('.rd-deck'), fill = RD.querySelector('.rd-track i'), cnt = RD.querySelector('.rd-i');
+    var bPrev = document.querySelector('.rd-prev'), bNext = document.querySelector('.rd-next'), mini = document.querySelector('.rd-mini-t');
+    var idx = -1, shownAt = 0, tmr, L = cards.length;
+    RD.classList.add('deck'); document.body.classList.add('has-rd');
+    cards.forEach(function (c) { if (S.read[RA].indexOf(c.dataset.sec) !== -1) c.classList.add('done'); });
+    function creditCard(i) { var c = cards[i]; if (c && creditSec(RD, c.dataset.sec)) c.classList.add('done'); }
+    function show(i, dir, noScroll) {
+      if (idx >= 0 && idx < L && Date.now() - shownAt >= 4000) creditCard(idx);
+      idx = Math.max(0, Math.min(L, i));
+      cards.forEach(function (c, k) { c.hidden = k !== idx; });
+      endc.hidden = idx !== L;
+      var cur = cards[idx] || endc;
+      if (!calm && !noScroll) { cur.classList.remove('in-l', 'in-r'); void cur.offsetWidth; cur.classList.add(dir < 0 ? 'in-l' : 'in-r'); }
+      cnt.textContent = Math.min(idx + 1, L);
+      fill.style.width = Math.round(Math.min(idx + 1, L) / L * 100) + '%';
+      bPrev.disabled = idx === 0;
+      bNext.innerHTML = idx === L ? 'Next chapter <span aria-hidden="true">→</span>' : idx === L - 1 ? 'Finish 🏅' : 'Next <span aria-hidden="true">→</span>';
+      if (idx < L) {
+        var c = cards[idx];
+        mini.textContent = 'S. ' + c.dataset.sec + ' · ' + c.querySelector('h2').textContent;
+        history.replaceState(null, '', '#s-' + c.dataset.sec.toLowerCase());
+        S.lastSec = { act: RA, sec: c.dataset.sec, url: location.pathname + '#s-' + c.dataset.sec.toLowerCase() }; save();
+        shownAt = Date.now(); clearTimeout(tmr); tmr = setTimeout(function () { creditCard(idx); }, 12000);
+      } else {
+        mini.textContent = RD.dataset.ch + ' complete'; clearTimeout(tmr);
+        confetti(80);
+      }
+      var top = deck.getBoundingClientRect().top + scrollY - 80;
+      if (!noScroll && scrollY > top) scrollTo({ top: top, behavior: calm ? 'auto' : 'smooth' });
+    }
+    function go(d) { if (d > 0 && idx === L) { location.href = RD.dataset.nextCh; return; } show(idx + d, d); }
+    bNext.addEventListener('click', function () { go(1); });
+    bPrev.addEventListener('click', function () { go(-1); });
+    addEventListener('keydown', function (e) {
+      if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '') || document.querySelector('.mm')) return;
+      if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1);
+    });
+    var tx = 0, ty = 0;
+    deck.addEventListener('touchstart', function (e) { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+    deck.addEventListener('touchend', function (e) {
+      var dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) go(dx < 0 ? 1 : -1);
+    }, { passive: true });
+    function fromHash() {
+      var hs = location.hash.replace('#s-', '').toUpperCase();
+      for (var k = 0; k < L; k++) if (cards[k].dataset.sec.toUpperCase() === hs) return k;
+      return -1;
+    }
+    addEventListener('hashchange', function () { var k = fromHash(); if (k >= 0 && k !== idx) show(k, 1); });
+    var k0 = fromHash();
+    if (k0 < 0) { k0 = 0; for (var j = 0; j < L; j++) if (!cards[j].classList.contains('done')) { k0 = j; break; } }
+    show(k0, 1, true);
+    if (location.hash) { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; addEventListener('load', function () { setTimeout(function () { scrollTo(0, 0); }, 0); }); }   // undo the browser jump to the card id: show the chapter header first
   }
 
   // ---- act home: progress + ticks ---------------------------------------
@@ -324,10 +401,26 @@
       mp.innerHTML = '<div class="mp-top"><b>' + list.length + ' of ' + tot + ' sections read</b><span>' + pct + '%</span></div><div class="mp-track"><i style="width:' + pct + '%"></i></div>' +
         (last ? '<a class="btn mp-go" href="' + esc(last.url) + '">Continue from Section ' + esc(last.sec) + ' →</a>' : '');
     } else {
-      mp.innerHTML = '<p class="mp-start">⚡ Earn XP for every section you read and every quiz you get right. Read 3 sections free, then save your progress.</p><a class="btn mp-go" href="section-1/">Start with Section 1 →</a>';
+      mp.innerHTML = '<p class="mp-start">⚡ Earn XP for every section you read and every quiz you get right. Read free - after 3 minutes, save your progress in 10 seconds.</p><a class="btn mp-go" href="' + esc(mp.dataset.first || 'section-1/') + '">Start reading Chapter 1 →</a>';
     }
     mp.hidden = false;
   }
+  // act home: progress ring on every chapter card
+  var MP = document.querySelector('.mprog[data-act]');
+  document.querySelectorAll('.chc[data-secs]').forEach(function (c) {
+    if (!MP) return;
+    var list = S.read[MP.dataset.act] || [], secs = c.dataset.secs.split(',');
+    var done = secs.filter(function (s) { return list.indexOf(s) !== -1; }).length, p = Math.round(done / secs.length * 100);
+    var fg = c.querySelector('.r-fg'), pc = c.querySelector('.chc-pct');
+    if (pc) pc.textContent = p + '%';
+    if (fg) { var C = +fg.getAttribute('stroke-dasharray'); setTimeout(function () { fg.style.strokeDashoffset = C * (1 - p / 100); }, 150); }
+    if (done) c.classList.add('started');
+    if (done === secs.length) c.classList.add('complete');
+    var go = c.querySelector('.chc-go');
+    if (go && done && done < secs.length) go.textContent = 'Continue · ' + done + '/' + secs.length + ' read →';
+    if (go && done === secs.length) go.textContent = 'Completed 🏅 Read again →';
+  });
+
   // hub: progress on each manual card
   document.querySelectorAll('.card[data-act]').forEach(function (c) {
     S.acts = S.acts || {};
@@ -367,9 +460,10 @@
         if (hit) shown++;
       });
       document.querySelectorAll('.sec-list .li-sub').forEach(function (li) { li.hidden = !!v; });
-      document.querySelectorAll('.chap').forEach(function (ch) {
-        var list = ch.querySelector('.sec-list');
+      document.querySelectorAll('.chc').forEach(function (ch) {
+        var list = ch.querySelector('.sec-list'), det = ch.querySelector('details');
         ch.hidden = !!v && (!list || !list.querySelector('li[data-s]:not([hidden])'));
+        if (det) det.open = !!v;
       });
       if (empty) empty.hidden = shown > 0;
     });
