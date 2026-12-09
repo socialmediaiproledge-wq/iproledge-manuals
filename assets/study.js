@@ -107,8 +107,9 @@ document.addEventListener('DOMContentLoaded', function () {
       if (I.confetti && !calm) I.confetti(90);
       play.innerHTML = '<div class="fc-end"><p class="fc-end-ic">🎉</p><h2>Session done!</h2>' +
         '<p>You revised <b>' + done + '</b> card' + (done === 1 ? '' : 's') + ' and knew <b>' + got + '</b>. +' + xp + ' XP.</p>' +
-        '<div class="fc-end-btns"><button type="button" class="pp-btn fc-back">Back to decks</button><a class="pp-btn pp-btn-o" href="' + root + 'leaderboard/">See leaderboard</a></div></div>';
+        '<div class="fc-end-btns"><button type="button" class="pp-btn fc-back">Back to decks</button><button type="button" class="pp-btn pp-btn-o fc-share">📸 Share my score</button><a class="pp-btn pp-btn-o" href="' + root + 'leaderboard/">See leaderboard</a></div></div>';
       play.querySelector('.fc-back').addEventListener('click', back);
+      play.querySelector('.fc-share').addEventListener('click', function () { if (I.shareCard) I.shareCard(); });
     }
     function back() { document.body.classList.remove('fc-on'); play.hidden = true; decksEl.hidden = false; history.replaceState(null, '', location.pathname); drawDecks(); }
 
@@ -142,7 +143,8 @@ document.addEventListener('DOMContentLoaded', function () {
         });
       } else if (b.me) {
         meBox.hidden = false;
-        meBox.innerHTML = '<div><b>You are #' + b.me.r + '</b><span>' + (key === 'weekly' ? 'this week' : 'all time') + ' · ' + b.me.v + ' XP · ' + b.total + ' students</span></div><a class="pp-btn" href="' + root + 'flashcards/">Earn more XP</a>';
+        meBox.innerHTML = '<div><b>You are #' + b.me.r + '</b><span>' + (key === 'weekly' ? 'this week' : 'all time') + ' · ' + b.me.v + ' XP · ' + b.total + ' students</span></div><button type="button" class="pp-btn lb-share">📸 Share my rank</button>';
+        meBox.querySelector('.lb-share').addEventListener('click', function () { if (I.shareCard) I.shareCard(); });
       } else {
         meBox.hidden = false;
         meBox.innerHTML = '<div><b>Not on the ' + (key === 'weekly' ? 'weekly ' : '') + 'board yet</b><span>Read a section or revise a few flashcards to get on it.</span></div><a class="pp-btn" href="' + root + 'flashcards/">Start now</a>';
@@ -153,7 +155,7 @@ document.addEventListener('DOMContentLoaded', function () {
       var req = body ? fetch(ep, { method: 'POST', body: body }) : fetch(ep);
       req.then(function (r) { return r.json(); }).then(function (d) {
         if (!d || !d.ok) throw 0;
-        data = d; if (body && I.S) { I.S.bx = I.S.xp; I.save && I.save(); }
+        data = d; if (body && I.S) { I.S.bx = I.S.xp; if (d.weekly && d.weekly.me && I.weekKey) I.S.rank = { r: d.weekly.me.r, w: I.weekKey() }; I.save && I.save(); }
         draw();
       }).catch(function () { list.innerHTML = '<li class="lb-wait">Could not load the board. Check your connection and refresh.</li>'; });
     }

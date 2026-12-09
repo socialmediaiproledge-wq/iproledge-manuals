@@ -158,7 +158,8 @@
     // next goal
     var goal = L.to ? 'Earn <b>' + (L.to - S.xp) + ' XP</b> to become a <b>' + esc(LEVELS[L.n][1]) + '</b>' : 'You reached the top level. Legend!';
     var R = document.body.dataset.root || '';
-    var links = '<div class="pf-links"><a href="' + R + 'flashcards/">🃏 Flashcards</a><a href="' + R + 'leaderboard/">🏆 Leaderboard</a></div>';
+    var links = '<div class="pf-links"><a href="' + R + 'flashcards/">🃏 Flashcards</a><a href="' + R + 'leaderboard/">🏆 Leaderboard</a></div>' +
+      (S.xp ? '<button type="button" class="btn pf-share">📸 Share my score card</button>' : '');
     var cont = S.lastSec ? '<a class="btn pf-go" href="' + esc(S.lastSec.url) + '">Continue from Section ' + esc(S.lastSec.sec) + ' →</a>' : '';
 
     var body =
@@ -192,6 +193,7 @@
         requestAnimationFrame(function step(t) { if (!t0) t0 = t; var p = Math.min(1, (t - t0) / 900); e.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))) + suf; if (p < 1) requestAnimationFrame(step); });
       });
     }, 120);
+    var sh = m.querySelector('.pf-share'); if (sh) sh.addEventListener('click', function () { close(m); setTimeout(shareCard, 220); });
     var b = m.querySelector('.pf-save'); if (b) b.addEventListener('click', function () { close(m); setTimeout(function () { openGate('save'); }, 220); });
   }
 
@@ -486,7 +488,89 @@
       if (empty) empty.hidden = shown > 0;
     });
   }
+  // ---- shareable score card (drawn on a canvas, shared as a PNG) ------------
+  function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+  function fitFont(c, t, max, size, weight) { var s = size; do { c.font = weight + ' ' + s + 'px Poppins, sans-serif'; s -= 4; } while (c.measureText(t).width > max && s > 30); }
+  function weekKey() { var d = new Date(Date.now() + 330 * 60000); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); }
+  function cardData() {
+    var u = user(), L = level(S.xp), right = 0, tried = 0;
+    for (var k in S.q) { tried++; if (S.q[k] === 1) right++; }
+    var nm = u && u.name ? u.name.trim().split(/\s+/)[0] : 'Future Topper';
+    nm = nm.charAt(0).toUpperCase() + nm.slice(1, 16);
+    var rk = S.rank && S.rank.w === weekKey() ? S.rank : null;
+    var line = rk ? '#' + rk.r + ' this week on the iProledge leaderboard'
+      : (S.badges.length ? S.badges.length + ' chapter badge' + (S.badges.length === 1 ? '' : 's') + ' earned' : 'Studying law the smart way');
+    return { name: nm, xp: S.xp, lvl: L.n, lvlName: L.name, streak: S.streak || 0, reads: readCount(), acc: tried ? Math.round(right / tried * 100) : 0, line: line, ic: rk ? '🏆' : (S.badges.length ? '🏅' : '📚') };
+  }
+  function drawCard(o, logo) {
+    var W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    var c = cv.getContext('2d'), EMO = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
+    var g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#0D0D2B'); g.addColorStop(1, '#183262');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    var r1 = c.createRadialGradient(W, 0, 0, W, 0, 760); r1.addColorStop(0, 'rgba(238,130,1,.55)'); r1.addColorStop(1, 'rgba(238,130,1,0)');
+    c.fillStyle = r1; c.fillRect(0, 0, W, H);
+    var r2 = c.createRadialGradient(0, H, 0, 0, H, 620); r2.addColorStop(0, 'rgba(242,192,49,.22)'); r2.addColorStop(1, 'rgba(242,192,49,0)');
+    c.fillStyle = r2; c.fillRect(0, 0, W, H);
+    c.strokeStyle = 'rgba(255,255,255,.035)'; c.lineWidth = 3;
+    for (var x = -H; x < W; x += 46) { c.beginPath(); c.moveTo(x, H); c.lineTo(x + H * 0.47, 0); c.stroke(); }
+    if (logo) c.drawImage(logo, 80, 74, 260, 91);
+    c.textBaseline = 'alphabetic';
+    c.fillStyle = '#F2C031'; c.font = '800 30px Poppins, sans-serif'; c.fillText('MY LAW STUDY CARD', 80, 262);
+    c.fillStyle = '#fff'; fitFont(c, o.name, W - 160, 112, '800'); c.fillText(o.name, 80, 380);
+    c.font = '700 34px Poppins, sans-serif';
+    var lt = 'Level ' + o.lvl + ' · ' + o.lvlName, lw = c.measureText(lt).width + 64;
+    var pg = c.createLinearGradient(80, 0, 80 + lw, 0); pg.addColorStop(0, '#FF8D00'); pg.addColorStop(1, '#EE6A00');
+    c.fillStyle = pg; roundRect(c, 80, 420, lw, 74, 37); c.fill();
+    c.fillStyle = '#fff'; c.fillText(lt, 112, 470);
+    c.font = '800 230px Poppins, sans-serif'; c.fillText(String(o.xp), 72, 760);
+    var xw = c.measureText(String(o.xp)).width;
+    c.fillStyle = '#F2C031'; c.font = '800 64px Poppins, sans-serif'; c.fillText('XP', 92 + xw, 760);
+    var tiles = [['🔥', o.streak, 'day streak'], ['📖', o.reads, 'sections read'], ['🎯', o.acc + '%', 'quiz accuracy']];
+    var tw = (W - 160 - 2 * 28) / 3;
+    tiles.forEach(function (t, i) {
+      var tx = 80 + i * (tw + 28), ty = 830;
+      c.fillStyle = 'rgba(255,255,255,.09)'; roundRect(c, tx, ty, tw, 220, 34); c.fill();
+      c.strokeStyle = 'rgba(255,255,255,.14)'; c.lineWidth = 2; c.stroke();
+      c.fillStyle = '#fff'; c.font = '52px ' + EMO; c.fillText(t[0], tx + 30, ty + 78);
+      c.font = '800 66px Poppins, sans-serif'; c.fillText(String(t[1]), tx + 30, ty + 158);
+      c.fillStyle = 'rgba(255,255,255,.75)'; c.font = '600 27px Poppins, sans-serif'; c.fillText(t[2], tx + 30, ty + 198);
+    });
+    c.fillStyle = '#fff'; c.font = '40px ' + EMO; c.fillText(o.ic, 80, 1132);
+    fitFont(c, o.line, W - 230, 38, '700'); c.fillText(o.line, 140, 1130);
+    c.fillStyle = 'rgba(255,255,255,.14)'; c.fillRect(80, 1188, W - 160, 2);
+    c.fillStyle = 'rgba(255,255,255,.8)'; c.font = '600 30px Poppins, sans-serif'; c.fillText('Free bare Acts, notes & flashcards', 80, 1252);
+    c.fillStyle = '#F2C031'; c.font = '800 36px Poppins, sans-serif'; c.fillText('manuals.iproledge.com', 80, 1300);
+    return cv;
+  }
+  function shareCard() {
+    var o = cardData(), R = document.body.dataset.root || '';
+    var url = 'https://manuals.iproledge.com/?ref=card';
+    var text = 'I have earned ' + o.xp + ' XP' + (o.streak > 1 ? ' and a ' + o.streak + '-day streak' : '') + ' studying law on iProledge Manuals. Free bare Acts, notes and flashcards for CA, CS and CMA: ' + url;
+    var m = modal('<p class="m-kick">Share your progress</p><h2>Your score card 📸</h2><div class="scd-prev"><span>Making your card…</span></div>' +
+      '<div class="scd-btns"><button type="button" class="btn scd-share">Share</button><a class="btn scd-dl" download="iproledge-score-card.png">Download</a></div>' +
+      '<a class="scd-wa" href="https://wa.me/?text=' + encodeURIComponent(text) + '" target="_blank" rel="noopener">Send the link on WhatsApp</a>' +
+      (user() ? '' : '<p class="g-small">Sign up to put your own name on the card.</p>'), 'scard');
+    var fontsP = (document.fonts && document.fonts.load ? Promise.all(['800 80px Poppins', '700 30px Poppins', '600 30px Poppins'].map(function (f) { return document.fonts.load(f); })) : Promise.resolve()).catch(function () {});
+    var imgP = new Promise(function (res) { var logo = new Image(); logo.onload = function () { res(logo); }; logo.onerror = function () { res(null); }; logo.src = R + 'assets/logo-white.png'; });
+    Promise.all([fontsP, imgP]).then(function (r) {
+      drawCard(o, r[1]).toBlob(function (blob) {
+        if (!blob) return;
+        var href = URL.createObjectURL(blob);
+        m.querySelector('.scd-prev').innerHTML = '<img alt="Score card: ' + esc(o.name) + ', ' + o.xp + ' XP" src="' + href + '">';
+        m.querySelector('.scd-dl').href = href;
+        var file = new File([blob], 'iproledge-score-card.png', { type: 'image/png' });
+        var sb = m.querySelector('.scd-share');
+        var canFile = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+        if (!canFile && !navigator.share) { sb.hidden = true; return; }
+        sb.addEventListener('click', function () {
+          navigator.share(canFile ? { files: [file], text: text } : { text: text, url: url }).then(function () {
+            if (!S.shared) { S.shared = 1; save(); addXP(20, 'shared your card'); }
+          }, function () {});
+        });
+      }, 'image/png');
+    });
+  }
   boardSync();
   window.IPL = { addXP: addXP, streakTick: streakTick, user: user, openGate: openGate, toast: toast, confetti: confetti,
-    pop: pop, S: S, save: save, level: level, boardSync: boardSync, boardBody: boardBody, esc: esc };
+    pop: pop, S: S, save: save, level: level, boardSync: boardSync, boardBody: boardBody, esc: esc, shareCard: shareCard, weekKey: weekKey };
 })();
