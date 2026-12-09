@@ -64,7 +64,7 @@
   }
   function addXP(n, text, x, y) {
     var before = level(S.xp);
-    S.xp += n; save();
+    S.xp += n; save(); boardSync();
     pop('+' + n + ' XP' + (text ? ' · ' + text : ''), x, y);
     drawHud(true); drawBar();
     var after = level(S.xp);
@@ -72,6 +72,22 @@
       setTimeout(function () { confetti(90); toast('🏆', 'Level up! You are now a ' + after.name, 'Level ' + after.n + ' · keep going'); }, 500);
     }
   }
+  // ---- leaderboard sync (signed-up students only; the board shows first name + initial) ----
+  var bTimer = null;
+  function boardBody() {
+    var u = user(); if (!u) return null;
+    return new URLSearchParams({ phone: u.phone, name: u.name || '', xp: S.xp, course: u.stage || '' });
+  }
+  function boardSync(now) {
+    var ep = document.body.dataset.board; if (!ep || !user() || S.bx === S.xp) return;
+    clearTimeout(bTimer);
+    bTimer = setTimeout(function () {
+      var b = boardBody(); if (!b) return;
+      S.bx = S.xp; save();
+      try { fetch(ep, { method: 'POST', mode: 'no-cors', body: b, keepalive: true }); } catch (e) {}
+    }, now ? 0 : 8000);
+  }
+  addEventListener('pagehide', function () { if (bTimer && S.bx !== S.xp) boardSync(true); });
   function streakTick() {
     var t = day(Date.now());
     if (S.last === t) return;
@@ -141,6 +157,8 @@
     var chap = S.badges.map(function (b) { return '<div class="ach got ch"><span class="ach-i">🏅</span><b>' + esc(b.split(' · ')[1] || b) + '</b><em>' + esc(b.split(' · ')[0]) + '</em></div>'; }).join('');
     // next goal
     var goal = L.to ? 'Earn <b>' + (L.to - S.xp) + ' XP</b> to become a <b>' + esc(LEVELS[L.n][1]) + '</b>' : 'You reached the top level. Legend!';
+    var R = document.body.dataset.root || '';
+    var links = '<div class="pf-links"><a href="' + R + 'flashcards/">🃏 Flashcards</a><a href="' + R + 'leaderboard/">🏆 Leaderboard</a></div>';
     var cont = S.lastSec ? '<a class="btn pf-go" href="' + esc(S.lastSec.url) + '">Continue from Section ' + esc(S.lastSec.sec) + ' →</a>' : '';
 
     var body =
@@ -158,7 +176,7 @@
       '<h3>This week</h3><div class="pf-week">' + wk + '</div>' +
       (actHtml ? '<h3>My manuals</h3><div class="pf-acts">' + actHtml + '</div>' : '') +
       '<h3>Achievements <span class="pf-cnt">' + (got + S.badges.length) + ' unlocked</span></h3><div class="pf-ach">' + chap + achHtml + '</div>' +
-      cont +
+      cont + links +
       (u ? '<p class="pf-foot">Signed in as ' + esc(u.name || u.phone) + ' · saved on this device</p>'
          : '<button type="button" class="btn pf-save">💾 Save my progress - free</button>') +
       '<p class="pf-how">+5 XP per section · +10 per right answer · +25 per chapter badge · +100 per Act</p>' +
@@ -468,4 +486,7 @@
       if (empty) empty.hidden = shown > 0;
     });
   }
+  boardSync();
+  window.IPL = { addXP: addXP, streakTick: streakTick, user: user, openGate: openGate, toast: toast, confetti: confetti,
+    pop: pop, S: S, save: save, level: level, boardSync: boardSync, boardBody: boardBody, esc: esc };
 })();
